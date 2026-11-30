@@ -10,8 +10,8 @@
 ## BUG FIXES
 
 * `on_gpu` now moves the requested layer (or, with `convert_all`, every layer) back to the CPU
-  after the block, not only `.X`. This fixes `preprocessing/filter_cells` and
-  `preprocessing/filter_genes` crashing with `--layer` when `.X` has an integer dtype (PR #116).
+  after the block, not only `.X`. Before, those layers stayed on the GPU after the GPU step
+  (PR #116).
 
 # openpipeline_rapids v0.2.0
 

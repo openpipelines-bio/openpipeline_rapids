@@ -120,8 +120,8 @@ def test_raise_if_multiple_thresholds(run_component, random_h5mu_path):
 def test_layer(run_component, random_h5mu_path, x_dtype):
     """Filtering should run on the requested layer and keep it in the output.
 
-    An integer .X is cast to float for the GPU and must be restored afterward,
-    which needs every matrix back on the CPU (cupy sparse rejects integers)."""
+    An integer .X is cast to float for the GPU; the output keeps the input
+    dtypes of .X and the layer."""
     mu_in = mu.read_h5mu(input)
     mu_in.mod["rna"].X = mu_in.mod["rna"].X.astype(x_dtype)
     mu_in.mod["rna"].layers["counts"] = mu_in.mod["rna"].X.copy()
