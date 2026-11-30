@@ -270,6 +270,30 @@ def test_on_gpu_restores_cpu_matrices_on_error():
         assert (matrix != original_x).nnz == 0, f"{name} should be unchanged"
 
 
+@pytest.mark.parametrize(
+    "gpu_kwargs",
+    [{"layer": "counts"}, {"convert_all": True}],
+    ids=["layer", "convert_all"],
+)
+def test_on_gpu_moves_layers_back_to_cpu(gpu_kwargs):
+    """on_gpu moves back to the CPU every matrix it moved to the GPU, including
+    the requested layer or, with convert_all, every layer."""
+    sys.path.append(meta["resources_dir"])
+    import cupyx.scipy.sparse
+    from gpu import on_gpu
+
+    rna = mu.read_h5mu(input).mod["rna"]
+    rna.layers["counts"] = rna.X.copy()
+
+    with on_gpu(rna, **gpu_kwargs):
+        assert cupyx.scipy.sparse.issparse(rna.layers["counts"]), (
+            "counts should be on the GPU inside the block"
+        )
+
+    for name, matrix in [("X", rna.X), ("counts", rna.layers["counts"])]:
+        assert scipy.sparse.issparse(matrix), f"{name} should be back on the CPU"
+
+
 def test_host_memory_error_is_not_gpu_out_of_memory():
     """A host allocation failure must not trigger the managed-memory retry."""
     sys.path.append(meta["resources_dir"])
