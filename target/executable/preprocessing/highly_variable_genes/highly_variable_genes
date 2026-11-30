@@ -473,9 +473,9 @@ RUN pip install --upgrade pip && \
 
 LABEL org.opencontainers.image.authors="Jakub Majercik"
 LABEL org.opencontainers.image.description="Companion container for running component preprocessing highly_variable_genes"
-LABEL org.opencontainers.image.created="2026-11-19T09:50:30Z"
+LABEL org.opencontainers.image.created="2026-11-30T12:05:32Z"
 LABEL org.opencontainers.image.source="https://github.com/openpipelines-bio/openpipeline_rapids"
-LABEL org.opencontainers.image.revision="86f0921f554ecdf0fd29b32ec40b9140c18ff776"
+LABEL org.opencontainers.image.revision="2b490000eaaffe52b5d000a147f0e96a7a76215c"
 LABEL org.opencontainers.image.version="build_main"
 
 VIASHDOCKER
@@ -750,6 +750,17 @@ function ViashHelp {
   echo "        Check if counts in the selected layer are integers. A warning is"
   echo "        emitted otherwise. Only used if flavor is 'seurat_v3',"
   echo "        'seurat_v3_paper', 'pearson_residuals' or 'poisson_gene_selection'."
+  echo ""
+  echo "GPU memory:"
+  echo "    Options controlling how GPU memory is allocated."
+  echo ""
+  echo "    --managed_memory"
+  echo "        type: boolean_true"
+  echo "        Allocate GPU memory with RMM managed memory from the start."
+  echo "        Managed memory lets data that does not fit in VRAM spill to host"
+  echo "        RAM, at the cost of speed. By default, the component runs with"
+  echo "        regular GPU memory and only switches to managed memory, retrying"
+  echo "        once, if the GPU runs out of memory."
   echo ""
   echo "Viash built in Computational Requirements:"
   echo "    ---cpus=INT"
@@ -1044,6 +1055,11 @@ while [[ $# -gt 0 ]]; do
             VIASH_PAR_CHECK_VALUES=$(ViashRemoveFlags "$1")
             shift 1
             ;;
+        --managed_memory)
+            [ -n "$VIASH_PAR_MANAGED_MEMORY" ] && ViashError Bad arguments for option \'--managed_memory\': \'$VIASH_PAR_MANAGED_MEMORY\' \& \'$2\' - you should provide exactly one argument for this option. && exit 1
+            VIASH_PAR_MANAGED_MEMORY=true
+            shift 1
+            ;;
         ---engine)
             VIASH_ENGINE_ID="$2"
             shift 2
@@ -1287,6 +1303,9 @@ fi
 if [ -z ${VIASH_PAR_CHECK_VALUES+x} ]; then
   VIASH_PAR_CHECK_VALUES="true"
 fi
+if [ -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then
+  VIASH_PAR_MANAGED_MEMORY="false"
+fi
 
 # check whether required files exist
 if [ ! -z "$VIASH_PAR_INPUT" ] && [ ! -e "$VIASH_PAR_INPUT" ]; then
@@ -1364,6 +1383,12 @@ fi
 if [[ -n "$VIASH_PAR_CHECK_VALUES" ]]; then
   if ! [[ "$VIASH_PAR_CHECK_VALUES" =~ ^(true|True|TRUE|false|False|FALSE|yes|Yes|YES|no|No|NO)$ ]]; then
     ViashError '--check_values' has to be a boolean. Use "--help" to get more information on the parameters.
+    exit 1
+  fi
+fi
+if [[ -n "$VIASH_PAR_MANAGED_MEMORY" ]]; then
+  if ! [[ "$VIASH_PAR_MANAGED_MEMORY" =~ ^(true|True|TRUE|false|False|FALSE|yes|Yes|YES|no|No|NO)$ ]]; then
+    ViashError '--managed_memory' has to be a boolean_true. Use "--help" to get more information on the parameters.
     exit 1
   fi
 fi
@@ -1575,7 +1600,8 @@ par = {
   'chunksize': $( if [ ! -z ${VIASH_PAR_CHUNKSIZE+x} ]; then echo "int(r'${VIASH_PAR_CHUNKSIZE//\'/\'\"\'\"r\'}')"; else echo None; fi ),
   'n_samples': $( if [ ! -z ${VIASH_PAR_N_SAMPLES+x} ]; then echo "int(r'${VIASH_PAR_N_SAMPLES//\'/\'\"\'\"r\'}')"; else echo None; fi ),
   'obs_batch_key': $( if [ ! -z ${VIASH_PAR_OBS_BATCH_KEY+x} ]; then echo "r'${VIASH_PAR_OBS_BATCH_KEY//\'/\'\"\'\"r\'}'"; else echo None; fi ),
-  'check_values': $( if [ ! -z ${VIASH_PAR_CHECK_VALUES+x} ]; then echo "r'${VIASH_PAR_CHECK_VALUES//\'/\'\"\'\"r\'}'.lower() == 'true'"; else echo None; fi )
+  'check_values': $( if [ ! -z ${VIASH_PAR_CHECK_VALUES+x} ]; then echo "r'${VIASH_PAR_CHECK_VALUES//\'/\'\"\'\"r\'}'.lower() == 'true'"; else echo None; fi ),
+  'managed_memory': $( if [ ! -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then echo "r'${VIASH_PAR_MANAGED_MEMORY//\'/\'\"\'\"r\'}'.lower() == 'true'"; else echo None; fi )
 }
 meta = {
   'name': $( if [ ! -z ${VIASH_META_NAME+x} ]; then echo "r'${VIASH_META_NAME//\'/\'\"\'\"r\'}'"; else echo None; fi ),
@@ -1606,7 +1632,7 @@ dep = {
 sys.path.append(meta["resources_dir"])
 from setup_logger import setup_logger
 from anndata_io import read_modality, write_modality
-from gpu import on_gpu
+from gpu import on_gpu, run_with_managed_memory_fallback
 
 logger = setup_logger()
 
@@ -1662,9 +1688,16 @@ if par["clip"] is not None:
 if par["obs_batch_key"] is not None:
     hvg_kwargs["batch_key"] = par["obs_batch_key"]
 
-with on_gpu(dat, logger, layer=par["input_layer"]):
-    logger.info("Computing highly variable genes.")
-    rsc.pp.highly_variable_genes(dat, **hvg_kwargs)
+
+def find_highly_variable_genes():
+    with on_gpu(dat, logger, layer=par["input_layer"]):
+        logger.info("Computing highly variable genes.")
+        rsc.pp.highly_variable_genes(dat, **hvg_kwargs)
+
+
+run_with_managed_memory_fallback(
+    find_highly_variable_genes, logger, managed_memory=par["managed_memory"]
+)
 
 # Downstream components use the boolean flags as masks, so a gene without a
 # value is not highly variable, as in the CPU component

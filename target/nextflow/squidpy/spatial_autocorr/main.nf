@@ -3244,6 +3244,18 @@ meta = [
           "multiple_sep" : ";"
         }
       ]
+    },
+    {
+      "name" : "GPU memory",
+      "description" : "Options controlling how GPU memory is allocated.",
+      "arguments" : [
+        {
+          "type" : "boolean_true",
+          "name" : "--managed_memory",
+          "description" : "Allocate GPU memory with RMM managed memory from the start.\nManaged memory lets data that does not fit in VRAM spill to host\nRAM, at the cost of speed. By default, the component runs with\nregular GPU memory and only switches to managed memory, retrying\nonce, if the GPU runs out of memory.",
+          "direction" : "input"
+        }
+      ]
     }
   ],
   "resources" : [
@@ -3263,6 +3275,10 @@ meta = [
     {
       "type" : "file",
       "path" : "/src/utils/anndata_io.py"
+    },
+    {
+      "type" : "file",
+      "path" : "/src/utils/gpu.py"
     },
     {
       "type" : "file",
@@ -3454,7 +3470,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/squidpy/spatial_autocorr",
     "viash_version" : "0.9.7",
-    "git_commit" : "86f0921f554ecdf0fd29b32ec40b9140c18ff776",
+    "git_commit" : "2b490000eaaffe52b5d000a147f0e96a7a76215c",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {
@@ -3528,7 +3544,8 @@ par = {
   'transformation': $( if [ ! -z ${VIASH_PAR_TRANSFORMATION+x} ]; then echo "r'${VIASH_PAR_TRANSFORMATION//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi ),
   'two_tailed': $( if [ ! -z ${VIASH_PAR_TWO_TAILED+x} ]; then echo "r'${VIASH_PAR_TWO_TAILED//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi ),
   'corr_method': $( if [ ! -z ${VIASH_PAR_CORR_METHOD+x} ]; then echo "r'${VIASH_PAR_CORR_METHOD//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
-  'use_sparse': $( if [ ! -z ${VIASH_PAR_USE_SPARSE+x} ]; then echo "r'${VIASH_PAR_USE_SPARSE//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi )
+  'use_sparse': $( if [ ! -z ${VIASH_PAR_USE_SPARSE+x} ]; then echo "r'${VIASH_PAR_USE_SPARSE//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi ),
+  'managed_memory': $( if [ ! -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then echo "r'${VIASH_PAR_MANAGED_MEMORY//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi )
 }
 meta = {
   'name': $( if [ ! -z ${VIASH_META_NAME+x} ]; then echo "r'${VIASH_META_NAME//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
@@ -3559,6 +3576,7 @@ dep = {
 sys.path.append(meta["resources_dir"])
 from setup_logger import setup_logger
 from anndata_io import read_modality, write_modality
+from gpu import run_with_managed_memory_fallback
 
 logger = setup_logger()
 
@@ -3584,18 +3602,25 @@ if genes is not None and len(genes) == 0:
 # An empty --corr_method disables multiple-testing correction.
 corr_method = par["corr_method"] or None
 
-logger.info("Computing spatial autocorrelation (%s).", par["mode"])
-rsc.gr.spatial_autocorr(
-    dat,
-    connectivity_key=par["obsp_connectivities"],
-    genes=genes,
-    mode=par["mode"],
-    transformation=par["transformation"],
-    n_perms=par["n_perms"],
-    two_tailed=par["two_tailed"],
-    corr_method=corr_method,
-    layer=par["layer"],
-    use_sparse=par["use_sparse"],
+
+def compute_autocorr():
+    logger.info("Computing spatial autocorrelation (%s).", par["mode"])
+    rsc.gr.spatial_autocorr(
+        dat,
+        connectivity_key=par["obsp_connectivities"],
+        genes=genes,
+        mode=par["mode"],
+        transformation=par["transformation"],
+        n_perms=par["n_perms"],
+        two_tailed=par["two_tailed"],
+        corr_method=corr_method,
+        layer=par["layer"],
+        use_sparse=par["use_sparse"],
+    )
+
+
+run_with_managed_memory_fallback(
+    compute_autocorr, logger, managed_memory=par["managed_memory"]
 )
 
 result_key = "moranI" if par["mode"] == "moran" else "gearyC"

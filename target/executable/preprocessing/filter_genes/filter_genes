@@ -473,9 +473,9 @@ RUN pip install --upgrade pip && \
 
 LABEL org.opencontainers.image.authors="Jakub Majercik"
 LABEL org.opencontainers.image.description="Companion container for running component preprocessing filter_genes"
-LABEL org.opencontainers.image.created="2026-11-19T09:50:30Z"
+LABEL org.opencontainers.image.created="2026-11-30T12:05:32Z"
 LABEL org.opencontainers.image.source="https://github.com/openpipelines-bio/openpipeline_rapids"
-LABEL org.opencontainers.image.revision="86f0921f554ecdf0fd29b32ec40b9140c18ff776"
+LABEL org.opencontainers.image.revision="2b490000eaaffe52b5d000a147f0e96a7a76215c"
 LABEL org.opencontainers.image.version="build_main"
 
 VIASHDOCKER
@@ -654,6 +654,17 @@ function ViashHelp {
   echo "        Maximum number of cells expressing a gene allowed for it to pass"
   echo "        filtering."
   echo ""
+  echo "GPU memory:"
+  echo "    Options controlling how GPU memory is allocated."
+  echo ""
+  echo "    --managed_memory"
+  echo "        type: boolean_true"
+  echo "        Allocate GPU memory with RMM managed memory from the start."
+  echo "        Managed memory lets data that does not fit in VRAM spill to host"
+  echo "        RAM, at the cost of speed. By default, the component runs with"
+  echo "        regular GPU memory and only switches to managed memory, retrying"
+  echo "        once, if the GPU runs out of memory."
+  echo ""
   echo "Viash built in Computational Requirements:"
   echo "    ---cpus=INT"
   echo "        Number of CPUs to use"
@@ -813,6 +824,11 @@ while [[ $# -gt 0 ]]; do
         --max_cells=*)
             [ -n "$VIASH_PAR_MAX_CELLS" ] && ViashError Bad arguments for option \'--max_cells=*\': \'$VIASH_PAR_MAX_CELLS\' \& \'$2\' - you should provide exactly one argument for this option. && exit 1
             VIASH_PAR_MAX_CELLS=$(ViashRemoveFlags "$1")
+            shift 1
+            ;;
+        --managed_memory)
+            [ -n "$VIASH_PAR_MANAGED_MEMORY" ] && ViashError Bad arguments for option \'--managed_memory\': \'$VIASH_PAR_MANAGED_MEMORY\' \& \'$2\' - you should provide exactly one argument for this option. && exit 1
+            VIASH_PAR_MANAGED_MEMORY=true
             shift 1
             ;;
         ---engine)
@@ -1022,6 +1038,9 @@ fi
 if [ -z ${VIASH_PAR_MODALITY+x} ]; then
   VIASH_PAR_MODALITY="rna"
 fi
+if [ -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then
+  VIASH_PAR_MANAGED_MEMORY="false"
+fi
 
 # check whether required files exist
 if [ ! -z "$VIASH_PAR_INPUT" ] && [ ! -e "$VIASH_PAR_INPUT" ]; then
@@ -1067,6 +1086,12 @@ if [[ -n "$VIASH_PAR_MAX_CELLS" ]]; then
   fi
   if [[ $VIASH_PAR_MAX_CELLS -lt 0 ]]; then
     ViashError '--max_cells' has be more than or equal to 0. Use "--help" to get more information on the parameters.
+    exit 1
+  fi
+fi
+if [[ -n "$VIASH_PAR_MANAGED_MEMORY" ]]; then
+  if ! [[ "$VIASH_PAR_MANAGED_MEMORY" =~ ^(true|True|TRUE|false|False|FALSE|yes|Yes|YES|no|No|NO)$ ]]; then
+    ViashError '--managed_memory' has to be a boolean_true. Use "--help" to get more information on the parameters.
     exit 1
   fi
 fi
@@ -1254,7 +1279,8 @@ par = {
   'min_counts': $( if [ ! -z ${VIASH_PAR_MIN_COUNTS+x} ]; then echo "int(r'${VIASH_PAR_MIN_COUNTS//\'/\'\"\'\"r\'}')"; else echo None; fi ),
   'min_cells': $( if [ ! -z ${VIASH_PAR_MIN_CELLS+x} ]; then echo "int(r'${VIASH_PAR_MIN_CELLS//\'/\'\"\'\"r\'}')"; else echo None; fi ),
   'max_counts': $( if [ ! -z ${VIASH_PAR_MAX_COUNTS+x} ]; then echo "int(r'${VIASH_PAR_MAX_COUNTS//\'/\'\"\'\"r\'}')"; else echo None; fi ),
-  'max_cells': $( if [ ! -z ${VIASH_PAR_MAX_CELLS+x} ]; then echo "int(r'${VIASH_PAR_MAX_CELLS//\'/\'\"\'\"r\'}')"; else echo None; fi )
+  'max_cells': $( if [ ! -z ${VIASH_PAR_MAX_CELLS+x} ]; then echo "int(r'${VIASH_PAR_MAX_CELLS//\'/\'\"\'\"r\'}')"; else echo None; fi ),
+  'managed_memory': $( if [ ! -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then echo "r'${VIASH_PAR_MANAGED_MEMORY//\'/\'\"\'\"r\'}'.lower() == 'true'"; else echo None; fi )
 }
 meta = {
   'name': $( if [ ! -z ${VIASH_META_NAME+x} ]; then echo "r'${VIASH_META_NAME//\'/\'\"\'\"r\'}'"; else echo None; fi ),
@@ -1285,7 +1311,7 @@ dep = {
 sys.path.append(meta["resources_dir"])
 from setup_logger import setup_logger
 from anndata_io import read_modality, write_modality
-from gpu import on_gpu
+from gpu import on_gpu, run_with_managed_memory_fallback
 
 logger = setup_logger()
 
@@ -1324,15 +1350,23 @@ if par["layer"]:
 # convert_all casts every matrix (including the swapped-in layer) to a
 # GPU-compatible float dtype; without --layer only .X needs moving.
 gpu_kwargs = {"convert_all": True} if par["layer"] else {}
-with on_gpu(dat, logger, **gpu_kwargs):
-    logger.info("Filtering genes.")
-    rsc.pp.filter_genes(
-        dat,
-        min_counts=par["min_counts"],
-        min_cells=par["min_cells"],
-        max_counts=par["max_counts"],
-        max_cells=par["max_cells"],
-    )
+
+
+def filter_genes():
+    with on_gpu(dat, logger, **gpu_kwargs):
+        logger.info("Filtering genes.")
+        rsc.pp.filter_genes(
+            dat,
+            min_counts=par["min_counts"],
+            min_cells=par["min_cells"],
+            max_counts=par["max_counts"],
+            max_cells=par["max_cells"],
+        )
+
+
+run_with_managed_memory_fallback(
+    filter_genes, logger, managed_memory=par["managed_memory"]
+)
 
 if par["layer"]:
     dat.X, dat.layers[par["layer"]] = dat.layers[par["layer"]], dat.X

@@ -3256,6 +3256,18 @@ meta = [
           "multiple_sep" : ";"
         }
       ]
+    },
+    {
+      "name" : "GPU memory",
+      "description" : "Options controlling how GPU memory is allocated.",
+      "arguments" : [
+        {
+          "type" : "boolean_true",
+          "name" : "--managed_memory",
+          "description" : "Allocate GPU memory with RMM managed memory from the start.\nManaged memory lets data that does not fit in VRAM spill to host\nRAM, at the cost of speed. By default, the component runs with\nregular GPU memory and only switches to managed memory, retrying\nonce, if the GPU runs out of memory.",
+          "direction" : "input"
+        }
+      ]
     }
   ],
   "resources" : [
@@ -3275,6 +3287,10 @@ meta = [
     {
       "type" : "file",
       "path" : "/src/utils/anndata_io.py"
+    },
+    {
+      "type" : "file",
+      "path" : "/src/utils/gpu.py"
     },
     {
       "type" : "file",
@@ -3466,7 +3482,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/preprocessing/harmony_integrate",
     "viash_version" : "0.9.7",
-    "git_commit" : "86f0921f554ecdf0fd29b32ec40b9140c18ff776",
+    "git_commit" : "2b490000eaaffe52b5d000a147f0e96a7a76215c",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {
@@ -3540,7 +3556,8 @@ par = {
   'flavor': $( if [ ! -z ${VIASH_PAR_FLAVOR+x} ]; then echo "r'${VIASH_PAR_FLAVOR//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
   'n_clusters': $( if [ ! -z ${VIASH_PAR_N_CLUSTERS+x} ]; then echo "int(r'${VIASH_PAR_N_CLUSTERS//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
   'max_iter_harmony': $( if [ ! -z ${VIASH_PAR_MAX_ITER_HARMONY+x} ]; then echo "int(r'${VIASH_PAR_MAX_ITER_HARMONY//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
-  'random_state': $( if [ ! -z ${VIASH_PAR_RANDOM_STATE+x} ]; then echo "int(r'${VIASH_PAR_RANDOM_STATE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi )
+  'random_state': $( if [ ! -z ${VIASH_PAR_RANDOM_STATE+x} ]; then echo "int(r'${VIASH_PAR_RANDOM_STATE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
+  'managed_memory': $( if [ ! -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then echo "r'${VIASH_PAR_MANAGED_MEMORY//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi )
 }
 meta = {
   'name': $( if [ ! -z ${VIASH_META_NAME+x} ]; then echo "r'${VIASH_META_NAME//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
@@ -3571,6 +3588,7 @@ dep = {
 sys.path.append(meta["resources_dir"])
 from setup_logger import setup_logger
 from anndata_io import read_modality, write_modality
+from gpu import run_with_managed_memory_fallback
 
 logger = setup_logger()
 
@@ -3606,17 +3624,24 @@ theta = par["theta"]
 if theta is not None and len(theta) == 1:
     theta = theta[0]
 
-logger.info("Integrating with Harmony.")
-rsc.pp.harmony_integrate(
-    dat,
-    key=par["obs_covariates"],
-    basis=par["obsm_input"],
-    adjusted_basis=par["obsm_output"],
-    theta=theta,
-    flavor=par["flavor"],
-    n_clusters=par["n_clusters"],
-    max_iter_harmony=par["max_iter_harmony"],
-    random_state=par["random_state"],
+
+def integrate():
+    logger.info("Integrating with Harmony.")
+    rsc.pp.harmony_integrate(
+        dat,
+        key=par["obs_covariates"],
+        basis=par["obsm_input"],
+        adjusted_basis=par["obsm_output"],
+        theta=theta,
+        flavor=par["flavor"],
+        n_clusters=par["n_clusters"],
+        max_iter_harmony=par["max_iter_harmony"],
+        random_state=par["random_state"],
+    )
+
+
+run_with_managed_memory_fallback(
+    integrate, logger, managed_memory=par["managed_memory"]
 )
 
 write_modality(

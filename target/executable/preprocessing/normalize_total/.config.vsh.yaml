@@ -133,6 +133,17 @@ argument_groups:
     direction: "input"
     multiple: false
     multiple_sep: ";"
+- name: "GPU memory"
+  description: "Options controlling how GPU memory is allocated."
+  arguments:
+  - type: "boolean_true"
+    name: "--managed_memory"
+    description: "Allocate GPU memory with RMM managed memory from the start.\nManaged\
+      \ memory lets data that does not fit in VRAM spill to host\nRAM, at the cost\
+      \ of speed. By default, the component runs with\nregular GPU memory and only\
+      \ switches to managed memory, retrying\nonce, if the GPU runs out of memory."
+    info: null
+    direction: "input"
 resources:
 - type: "python_script"
   path: "script.py"
@@ -297,7 +308,7 @@ build_info:
   output: "target/executable/preprocessing/normalize_total"
   executable: "target/executable/preprocessing/normalize_total/normalize_total"
   viash_version: "0.9.7"
-  git_commit: "86f0921f554ecdf0fd29b32ec40b9140c18ff776"
+  git_commit: "2b490000eaaffe52b5d000a147f0e96a7a76215c"
   git_remote: "https://github.com/openpipelines-bio/openpipeline_rapids"
 package_config:
   name: "openpipeline_rapids"

@@ -3252,6 +3252,18 @@ meta = [
           "multiple_sep" : ";"
         }
       ]
+    },
+    {
+      "name" : "GPU memory",
+      "description" : "Options controlling how GPU memory is allocated.",
+      "arguments" : [
+        {
+          "type" : "boolean_true",
+          "name" : "--managed_memory",
+          "description" : "Allocate GPU memory with RMM managed memory from the start.\nManaged memory lets data that does not fit in VRAM spill to host\nRAM, at the cost of speed. By default, the component runs with\nregular GPU memory and only switches to managed memory, retrying\nonce, if the GPU runs out of memory.",
+          "direction" : "input"
+        }
+      ]
     }
   ],
   "resources" : [
@@ -3466,7 +3478,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/preprocessing/scrublet",
     "viash_version" : "0.9.7",
-    "git_commit" : "86f0921f554ecdf0fd29b32ec40b9140c18ff776",
+    "git_commit" : "2b490000eaaffe52b5d000a147f0e96a7a76215c",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {
@@ -3540,7 +3552,8 @@ par = {
   'n_prin_comps': $( if [ ! -z ${VIASH_PAR_N_PRIN_COMPS+x} ]; then echo "int(r'${VIASH_PAR_N_PRIN_COMPS//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
   'n_neighbors': $( if [ ! -z ${VIASH_PAR_N_NEIGHBORS+x} ]; then echo "int(r'${VIASH_PAR_N_NEIGHBORS//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
   'threshold': $( if [ ! -z ${VIASH_PAR_THRESHOLD+x} ]; then echo "float(r'${VIASH_PAR_THRESHOLD//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
-  'random_state': $( if [ ! -z ${VIASH_PAR_RANDOM_STATE+x} ]; then echo "int(r'${VIASH_PAR_RANDOM_STATE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi )
+  'random_state': $( if [ ! -z ${VIASH_PAR_RANDOM_STATE+x} ]; then echo "int(r'${VIASH_PAR_RANDOM_STATE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
+  'managed_memory': $( if [ ! -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then echo "r'${VIASH_PAR_MANAGED_MEMORY//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi )
 }
 meta = {
   'name': $( if [ ! -z ${VIASH_META_NAME+x} ]; then echo "r'${VIASH_META_NAME//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
@@ -3571,7 +3584,7 @@ dep = {
 sys.path.append(meta["resources_dir"])
 from setup_logger import setup_logger
 from anndata_io import read_modality, write_modality
-from gpu import on_gpu
+from gpu import on_gpu, run_with_managed_memory_fallback
 
 logger = setup_logger()
 
@@ -3594,19 +3607,26 @@ if par["layer"]:
     original_x = dat.X
     dat.X = dat.layers[par["layer"]]
 
-with on_gpu(dat, logger):
-    logger.info("Predicting doublets with Scrublet.")
-    rsc.pp.scrublet(
-        dat,
-        batch_key=par["batch_key"],
-        sim_doublet_ratio=par["sim_doublet_ratio"],
-        expected_doublet_rate=par["expected_doublet_rate"],
-        stdev_doublet_rate=par["stdev_doublet_rate"],
-        n_prin_comps=par["n_prin_comps"],
-        n_neighbors=par["n_neighbors"],
-        threshold=par["threshold"],
-        random_state=par["random_state"],
-    )
+
+def predict_doublets():
+    with on_gpu(dat, logger):
+        logger.info("Predicting doublets with Scrublet.")
+        rsc.pp.scrublet(
+            dat,
+            batch_key=par["batch_key"],
+            sim_doublet_ratio=par["sim_doublet_ratio"],
+            expected_doublet_rate=par["expected_doublet_rate"],
+            stdev_doublet_rate=par["stdev_doublet_rate"],
+            n_prin_comps=par["n_prin_comps"],
+            n_neighbors=par["n_neighbors"],
+            threshold=par["threshold"],
+            random_state=par["random_state"],
+        )
+
+
+run_with_managed_memory_fallback(
+    predict_doublets, logger, managed_memory=par["managed_memory"]
+)
 
 if par["layer"]:
     dat.X = original_x

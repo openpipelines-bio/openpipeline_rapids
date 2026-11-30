@@ -3296,6 +3296,18 @@ meta = [
           "multiple_sep" : ";"
         }
       ]
+    },
+    {
+      "name" : "GPU memory",
+      "description" : "Options controlling how GPU memory is allocated.",
+      "arguments" : [
+        {
+          "type" : "boolean_true",
+          "name" : "--managed_memory",
+          "description" : "Allocate GPU memory with RMM managed memory from the start.\nManaged memory lets data that does not fit in VRAM spill to host\nRAM, at the cost of speed. By default, the component runs with\nregular GPU memory and only switches to managed memory, retrying\nonce, if the GPU runs out of memory.",
+          "direction" : "input"
+        }
+      ]
     }
   ],
   "resources" : [
@@ -3315,6 +3327,10 @@ meta = [
     {
       "type" : "file",
       "path" : "/src/utils/anndata_io.py"
+    },
+    {
+      "type" : "file",
+      "path" : "/src/utils/gpu.py"
     },
     {
       "type" : "file",
@@ -3506,7 +3522,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/preprocessing/neighbors",
     "viash_version" : "0.9.7",
-    "git_commit" : "86f0921f554ecdf0fd29b32ec40b9140c18ff776",
+    "git_commit" : "2b490000eaaffe52b5d000a147f0e96a7a76215c",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {
@@ -3581,7 +3597,8 @@ par = {
   'metric': $( if [ ! -z ${VIASH_PAR_METRIC+x} ]; then echo "r'${VIASH_PAR_METRIC//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
   'algorithm': $( if [ ! -z ${VIASH_PAR_ALGORITHM+x} ]; then echo "r'${VIASH_PAR_ALGORITHM//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
   'method': $( if [ ! -z ${VIASH_PAR_METHOD+x} ]; then echo "r'${VIASH_PAR_METHOD//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
-  'random_state': $( if [ ! -z ${VIASH_PAR_RANDOM_STATE+x} ]; then echo "int(r'${VIASH_PAR_RANDOM_STATE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi )
+  'random_state': $( if [ ! -z ${VIASH_PAR_RANDOM_STATE+x} ]; then echo "int(r'${VIASH_PAR_RANDOM_STATE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
+  'managed_memory': $( if [ ! -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then echo "r'${VIASH_PAR_MANAGED_MEMORY//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi )
 }
 meta = {
   'name': $( if [ ! -z ${VIASH_META_NAME+x} ]; then echo "r'${VIASH_META_NAME//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
@@ -3612,6 +3629,7 @@ dep = {
 sys.path.append(meta["resources_dir"])
 from setup_logger import setup_logger
 from anndata_io import read_modality, write_modality
+from gpu import run_with_managed_memory_fallback
 
 logger = setup_logger()
 
@@ -3628,16 +3646,23 @@ if par["obsm_input"] not in dat.obsm.keys():
 # the embedding directly from .obsm[use_rep]. No anndata_to_GPU pre-stage is
 # required - the function transfers the obsm representation to GPU internally.
 
-logger.info("Computing a neighborhood graph.")
-rsc.pp.neighbors(
-    dat,
-    n_neighbors=par["num_neighbors"],
-    n_pcs=par["n_pcs"],
-    use_rep=par["obsm_input"],
-    random_state=par["random_state"],
-    algorithm=par["algorithm"],
-    metric=par["metric"],
-    method=par["method"],
+
+def compute_neighbors():
+    logger.info("Computing a neighborhood graph.")
+    rsc.pp.neighbors(
+        dat,
+        n_neighbors=par["num_neighbors"],
+        n_pcs=par["n_pcs"],
+        use_rep=par["obsm_input"],
+        random_state=par["random_state"],
+        algorithm=par["algorithm"],
+        metric=par["metric"],
+        method=par["method"],
+    )
+
+
+run_with_managed_memory_fallback(
+    compute_neighbors, logger, managed_memory=par["managed_memory"]
 )
 
 # rsc.pp.neighbors writes to the default slots (.uns["neighbors"],

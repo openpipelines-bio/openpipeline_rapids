@@ -3214,6 +3214,18 @@ meta = [
           "multiple_sep" : ";"
         }
       ]
+    },
+    {
+      "name" : "GPU memory",
+      "description" : "Options controlling how GPU memory is allocated.",
+      "arguments" : [
+        {
+          "type" : "boolean_true",
+          "name" : "--managed_memory",
+          "description" : "Allocate GPU memory with RMM managed memory from the start.\nManaged memory lets data that does not fit in VRAM spill to host\nRAM, at the cost of speed. By default, the component runs with\nregular GPU memory and only switches to managed memory, retrying\nonce, if the GPU runs out of memory.",
+          "direction" : "input"
+        }
+      ]
     }
   ],
   "resources" : [
@@ -3428,7 +3440,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/preprocessing/normalize_total",
     "viash_version" : "0.9.7",
-    "git_commit" : "86f0921f554ecdf0fd29b32ec40b9140c18ff776",
+    "git_commit" : "2b490000eaaffe52b5d000a147f0e96a7a76215c",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {
@@ -3498,7 +3510,8 @@ par = {
   'output_compression': $( if [ ! -z ${VIASH_PAR_OUTPUT_COMPRESSION+x} ]; then echo "r'${VIASH_PAR_OUTPUT_COMPRESSION//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
   'target_sum': $( if [ ! -z ${VIASH_PAR_TARGET_SUM+x} ]; then echo "int(r'${VIASH_PAR_TARGET_SUM//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
   'exclude_highly_expressed': $( if [ ! -z ${VIASH_PAR_EXCLUDE_HIGHLY_EXPRESSED+x} ]; then echo "r'${VIASH_PAR_EXCLUDE_HIGHLY_EXPRESSED//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi ),
-  'max_fraction': $( if [ ! -z ${VIASH_PAR_MAX_FRACTION+x} ]; then echo "float(r'${VIASH_PAR_MAX_FRACTION//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi )
+  'max_fraction': $( if [ ! -z ${VIASH_PAR_MAX_FRACTION+x} ]; then echo "float(r'${VIASH_PAR_MAX_FRACTION//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
+  'managed_memory': $( if [ ! -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then echo "r'${VIASH_PAR_MANAGED_MEMORY//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi )
 }
 meta = {
   'name': $( if [ ! -z ${VIASH_META_NAME+x} ]; then echo "r'${VIASH_META_NAME//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
@@ -3529,7 +3542,7 @@ dep = {
 sys.path.append(meta["resources_dir"])
 from setup_logger import setup_logger
 from anndata_io import read_modality, write_modality
-from gpu import on_gpu
+from gpu import on_gpu, run_with_managed_memory_fallback
 
 logger = setup_logger()
 
@@ -3550,15 +3563,22 @@ if par["output_layer"]:
 
 target_layer = par["output_layer"] or par["input_layer"]
 
-with on_gpu(dat, logger, layer=target_layer):
-    logger.info("Performing total normalization.")
-    rsc.pp.normalize_total(
-        dat,
-        layer=target_layer,
-        target_sum=par["target_sum"],
-        exclude_highly_expressed=par["exclude_highly_expressed"],
-        max_fraction=par["max_fraction"],
-    )
+
+def normalize():
+    with on_gpu(dat, logger, layer=target_layer):
+        logger.info("Performing total normalization.")
+        rsc.pp.normalize_total(
+            dat,
+            layer=target_layer,
+            target_sum=par["target_sum"],
+            exclude_highly_expressed=par["exclude_highly_expressed"],
+            max_fraction=par["max_fraction"],
+        )
+
+
+run_with_managed_memory_fallback(
+    normalize, logger, managed_memory=par["managed_memory"]
+)
 
 write_modality(
     dat, par["output"], par["input"], par["modality"], par["output_compression"], logger

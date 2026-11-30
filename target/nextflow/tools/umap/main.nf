@@ -3263,6 +3263,18 @@ meta = [
           "multiple_sep" : ";"
         }
       ]
+    },
+    {
+      "name" : "GPU memory",
+      "description" : "Options controlling how GPU memory is allocated.",
+      "arguments" : [
+        {
+          "type" : "boolean_true",
+          "name" : "--managed_memory",
+          "description" : "Allocate GPU memory with RMM managed memory from the start.\nManaged memory lets data that does not fit in VRAM spill to host\nRAM, at the cost of speed. By default, the component runs with\nregular GPU memory and only switches to managed memory, retrying\nonce, if the GPU runs out of memory.",
+          "direction" : "input"
+        }
+      ]
     }
   ],
   "resources" : [
@@ -3477,7 +3489,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/tools/umap",
     "viash_version" : "0.9.7",
-    "git_commit" : "86f0921f554ecdf0fd29b32ec40b9140c18ff776",
+    "git_commit" : "2b490000eaaffe52b5d000a147f0e96a7a76215c",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {
@@ -3552,7 +3564,8 @@ par = {
   'alpha': $( if [ ! -z ${VIASH_PAR_ALPHA+x} ]; then echo "float(r'${VIASH_PAR_ALPHA//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
   'negative_sample_rate': $( if [ ! -z ${VIASH_PAR_NEGATIVE_SAMPLE_RATE+x} ]; then echo "int(r'${VIASH_PAR_NEGATIVE_SAMPLE_RATE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
   'init_pos': $( if [ ! -z ${VIASH_PAR_INIT_POS+x} ]; then echo "r'${VIASH_PAR_INIT_POS//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
-  'random_state': $( if [ ! -z ${VIASH_PAR_RANDOM_STATE+x} ]; then echo "int(r'${VIASH_PAR_RANDOM_STATE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi )
+  'random_state': $( if [ ! -z ${VIASH_PAR_RANDOM_STATE+x} ]; then echo "int(r'${VIASH_PAR_RANDOM_STATE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
+  'managed_memory': $( if [ ! -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then echo "r'${VIASH_PAR_MANAGED_MEMORY//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi )
 }
 meta = {
   'name': $( if [ ! -z ${VIASH_META_NAME+x} ]; then echo "r'${VIASH_META_NAME//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
@@ -3583,6 +3596,7 @@ dep = {
 sys.path.append(meta["resources_dir"])
 from setup_logger import setup_logger
 from anndata_io import read_modality, write_modality
+from gpu import run_with_managed_memory_fallback
 
 logger = setup_logger()
 
@@ -3595,19 +3609,26 @@ if par["uns_neighbors"] not in dat.uns:
         f"'{par['uns_neighbors']}' was not found in .mod['{par['modality']}'].uns."
     )
 
-logger.info("Computing UMAP for modality '%s'.", par["modality"])
-rsc.tl.umap(
-    dat,
-    min_dist=par["min_dist"],
-    spread=par["spread"],
-    n_components=par["num_components"],
-    maxiter=par["max_iter"],
-    alpha=par["alpha"],
-    negative_sample_rate=par["negative_sample_rate"],
-    init_pos=par["init_pos"],
-    random_state=par["random_state"],
-    key_added=par["obsm_output"],
-    neighbors_key=par["uns_neighbors"],
+
+def compute_umap():
+    logger.info("Computing UMAP for modality '%s'.", par["modality"])
+    rsc.tl.umap(
+        dat,
+        min_dist=par["min_dist"],
+        spread=par["spread"],
+        n_components=par["num_components"],
+        maxiter=par["max_iter"],
+        alpha=par["alpha"],
+        negative_sample_rate=par["negative_sample_rate"],
+        init_pos=par["init_pos"],
+        random_state=par["random_state"],
+        key_added=par["obsm_output"],
+        neighbors_key=par["uns_neighbors"],
+    )
+
+
+run_with_managed_memory_fallback(
+    compute_umap, logger, managed_memory=par["managed_memory"]
 )
 
 write_modality(

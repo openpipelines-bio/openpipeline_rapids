@@ -3343,6 +3343,18 @@ meta = [
           "multiple_sep" : ";"
         }
       ]
+    },
+    {
+      "name" : "GPU memory",
+      "description" : "Options controlling how GPU memory is allocated.",
+      "arguments" : [
+        {
+          "type" : "boolean_true",
+          "name" : "--managed_memory",
+          "description" : "Allocate GPU memory with RMM managed memory from the start.\nManaged memory lets data that does not fit in VRAM spill to host\nRAM, at the cost of speed. By default, the component runs with\nregular GPU memory and only switches to managed memory, retrying\nonce, if the GPU runs out of memory.",
+          "direction" : "input"
+        }
+      ]
     }
   ],
   "resources" : [
@@ -3557,7 +3569,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/preprocessing/highly_variable_genes",
     "viash_version" : "0.9.7",
-    "git_commit" : "86f0921f554ecdf0fd29b32ec40b9140c18ff776",
+    "git_commit" : "2b490000eaaffe52b5d000a147f0e96a7a76215c",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {
@@ -3639,7 +3651,8 @@ par = {
   'chunksize': $( if [ ! -z ${VIASH_PAR_CHUNKSIZE+x} ]; then echo "int(r'${VIASH_PAR_CHUNKSIZE//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
   'n_samples': $( if [ ! -z ${VIASH_PAR_N_SAMPLES+x} ]; then echo "int(r'${VIASH_PAR_N_SAMPLES//\\'/\\'\\"\\'\\"r\\'}')"; else echo None; fi ),
   'obs_batch_key': $( if [ ! -z ${VIASH_PAR_OBS_BATCH_KEY+x} ]; then echo "r'${VIASH_PAR_OBS_BATCH_KEY//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
-  'check_values': $( if [ ! -z ${VIASH_PAR_CHECK_VALUES+x} ]; then echo "r'${VIASH_PAR_CHECK_VALUES//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi )
+  'check_values': $( if [ ! -z ${VIASH_PAR_CHECK_VALUES+x} ]; then echo "r'${VIASH_PAR_CHECK_VALUES//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi ),
+  'managed_memory': $( if [ ! -z ${VIASH_PAR_MANAGED_MEMORY+x} ]; then echo "r'${VIASH_PAR_MANAGED_MEMORY//\\'/\\'\\"\\'\\"r\\'}'.lower() == 'true'"; else echo None; fi )
 }
 meta = {
   'name': $( if [ ! -z ${VIASH_META_NAME+x} ]; then echo "r'${VIASH_META_NAME//\\'/\\'\\"\\'\\"r\\'}'"; else echo None; fi ),
@@ -3670,7 +3683,7 @@ dep = {
 sys.path.append(meta["resources_dir"])
 from setup_logger import setup_logger
 from anndata_io import read_modality, write_modality
-from gpu import on_gpu
+from gpu import on_gpu, run_with_managed_memory_fallback
 
 logger = setup_logger()
 
@@ -3726,9 +3739,16 @@ if par["clip"] is not None:
 if par["obs_batch_key"] is not None:
     hvg_kwargs["batch_key"] = par["obs_batch_key"]
 
-with on_gpu(dat, logger, layer=par["input_layer"]):
-    logger.info("Computing highly variable genes.")
-    rsc.pp.highly_variable_genes(dat, **hvg_kwargs)
+
+def find_highly_variable_genes():
+    with on_gpu(dat, logger, layer=par["input_layer"]):
+        logger.info("Computing highly variable genes.")
+        rsc.pp.highly_variable_genes(dat, **hvg_kwargs)
+
+
+run_with_managed_memory_fallback(
+    find_highly_variable_genes, logger, managed_memory=par["managed_memory"]
+)
 
 # Downstream components use the boolean flags as masks, so a gene without a
 # value is not highly variable, as in the CPU component
