@@ -3479,7 +3479,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/preprocessing/pca",
     "viash_version" : "0.9.7",
-    "git_commit" : "fcf28321e38e66fecb0b0a560f55884c45a07727",
+    "git_commit" : "5c56de6ada1a4a001f516818aa994be422e7f6de",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {
