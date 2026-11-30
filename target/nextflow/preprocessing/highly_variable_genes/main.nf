@@ -3569,7 +3569,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/preprocessing/highly_variable_genes",
     "viash_version" : "0.9.7",
-    "git_commit" : "2b490000eaaffe52b5d000a147f0e96a7a76215c",
+    "git_commit" : "fcf28321e38e66fecb0b0a560f55884c45a07727",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {

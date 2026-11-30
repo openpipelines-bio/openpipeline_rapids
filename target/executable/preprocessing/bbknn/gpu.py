@@ -121,7 +121,7 @@ def on_gpu(adata, logger=None, *, slots=None, **kwargs):
         if logger is not None:
             logger.info("Transferring %s back to CPU.", description)
         if transfer_adata:
-            rsc.get.anndata_to_CPU(adata)
+            rsc.get.anndata_to_CPU(adata, **kwargs)
         move_slots(rsc.get.X_to_CPU)
     except BaseException:
         _restore_transfer_targets(adata, cpu_originals)

@@ -7,6 +7,12 @@
   The retry is logged as a warning. Pass `--managed_memory` to use managed memory from the start
   instead (PR #113).
 
+## BUG FIXES
+
+* `on_gpu` now moves the requested layer (or, with `convert_all`, every layer) back to the CPU
+  after the block, not only `.X`. Before, those layers stayed on the GPU after the GPU step
+  (PR #116).
+
 # openpipeline_rapids v0.2.0
 
 ## BREAKING CHANGES
