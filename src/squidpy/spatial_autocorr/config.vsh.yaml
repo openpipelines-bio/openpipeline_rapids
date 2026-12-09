@@ -12,6 +12,12 @@ description: |
   The result is written to .uns as a DataFrame: `moranI` when `--mode` is
   'moran', or `gearyC` when `--mode` is 'geary'.
 
+  Genes that have the same value in every cell, such as genes that are not
+  detected in any cell, have no defined spatial autocorrelation. They are left
+  out of the computation and of the multiple-testing correction, and their
+  rows in the result contain NaN in every column. If all selected genes are
+  constant, the component fails.
+
 authors:
   - __merge__: /src/authors/jakub_majercik.yaml
     roles: [ author ]
@@ -53,7 +59,14 @@ argument_groups:
         description: |
           Subset of genes (from .var_names) to compute autocorrelation for.
           If unset, all genes in .var['highly_variable'] (if present) or all
-          genes will be used.
+          genes will be used. See also --use_all_genes.
+
+      - name: "--use_all_genes"
+        type: boolean
+        default: false
+        description: |
+          Use all genes, even if highly variable genes are annotated in
+          .var['highly_variable']. Has no effect when --input_genes is set.
 
   - name: Outputs
     __merge__: [., /src/base/h5_compression_argument.yaml]

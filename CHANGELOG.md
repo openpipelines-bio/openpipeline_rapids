@@ -1,3 +1,16 @@
+# openpipeline_rapids x.x.x
+
+## NEW FEATURES
+
+* `squidpy/spatial_autocorr`: added `--use_all_genes` to use all genes even when highly variable
+  genes are annotated in `.var["highly_variable"]` (PR #120).
+
+## BUG FIXES
+
+* `squidpy/spatial_autocorr`: genes that have the same value in every cell no longer make the
+  component fail. They are left out of the computation and of the multiple-testing correction,
+  and reported with NaN in every column (PR #120).
+
 # openpipeline_rapids v0.3.0
 
 ## NEW FEATURES
