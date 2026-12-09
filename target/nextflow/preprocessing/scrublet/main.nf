@@ -3478,7 +3478,7 @@ meta = [
     "engine" : "docker",
     "output" : "/home/runner/work/openpipeline_rapids/openpipeline_rapids/target/nextflow/preprocessing/scrublet",
     "viash_version" : "0.9.7",
-    "git_commit" : "9aed5d4bf9cc15ad217394abc4fa220fed349997",
+    "git_commit" : "2743a8bdf1d24250551890433a3eaa9732247e04",
     "git_remote" : "https://github.com/openpipelines-bio/openpipeline_rapids"
   },
   "package_config" : {

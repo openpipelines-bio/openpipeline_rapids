@@ -1,4 +1,4 @@
-# openpipeline_rapids x.x.x
+# openpipeline_rapids 0.4.0
 
 ## NEW FEATURES
 
