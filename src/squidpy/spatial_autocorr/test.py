@@ -1,8 +1,13 @@
+import re
+import subprocess
 import sys
 import pytest
+import anndata as ad
 import mudata as mu
+import numpy as np
 import pandas as pd
 import scanpy as sc
+import scipy.sparse as sp
 
 ## VIASH START
 meta = {
@@ -27,6 +32,35 @@ def filtered_input(random_h5mu_path):
     sc.pp.filter_genes(rna, min_cells=3)
     path = random_h5mu_path()
     mu_in.write(path)
+    return path
+
+
+CONSTANT_GENES = ["constant_zero", "constant_two"]
+
+
+@pytest.fixture
+def input_with_constant_genes(random_h5mu_path):
+    """The test data with two constant genes added: one that is not detected
+    in any cell and one with the same non-zero value in every cell."""
+    rna = mu.read_h5mu(input).mod["rna"]
+    n_obs = rna.n_obs
+    X = sp.hstack(
+        [
+            rna.X,
+            sp.csr_matrix((n_obs, 1), dtype=rna.X.dtype),
+            sp.csr_matrix(np.full((n_obs, 1), 2.0, dtype=rna.X.dtype)),
+        ],
+        format="csr",
+    )
+    var = pd.DataFrame(index=pd.Index([*rna.var_names, *CONSTANT_GENES]))
+    rna_with_constant = ad.AnnData(
+        X=X,
+        obs=rna.obs,
+        var=var,
+        obsp={"spatial_connectivities": rna.obsp["spatial_connectivities"]},
+    )
+    path = random_h5mu_path()
+    mu.MuData({"rna": rna_with_constant}).write(path)
     return path
 
 
@@ -181,6 +215,164 @@ def test_corr_method_disabled(run_component, random_h5mu_path, filtered_input):
     df = mu.read_h5mu(output).mod["rna"].uns["moranI"]
     assert not any("fdr_bh" in c for c in df.columns), (
         "Disabling --corr_method should not produce FDR-corrected columns."
+    )
+
+
+@pytest.mark.parametrize(
+    "mode, result_key, stat",
+    [("moran", "moranI", "I"), ("geary", "gearyC", "C")],
+)
+def test_constant_genes(
+    run_component, random_h5mu_path, input_with_constant_genes, mode, result_key, stat
+):
+    """Constant genes are left out of the computation and reported with NaN in
+    every column, while the other genes get scores and corrected p-values."""
+    output = random_h5mu_path()
+    run_component(
+        [
+            "--input",
+            input_with_constant_genes,
+            "--output",
+            output,
+            "--output_compression",
+            "gzip",
+            "--mode",
+            mode,
+            "--n_perms",
+            "10",
+        ]
+    )
+
+    rna_out = mu.read_h5mu(output).mod["rna"]
+    df = rna_out.uns[result_key]
+    assert set(df.index) == set(rna_out.var_names), (
+        "Every gene should have a row in the result."
+    )
+    assert df.loc[CONSTANT_GENES].isna().all().all(), (
+        "Constant genes should have NaN in every column."
+    )
+    tested = df.drop(index=CONSTANT_GENES)
+    assert tested[stat].notna().all(), (
+        f"Non-constant genes should have a '{stat}' score."
+    )
+    corrected_columns = [c for c in df.columns if c.endswith("_fdr_bh")]
+    assert corrected_columns, "Expected FDR-corrected p-value columns."
+    assert tested[corrected_columns].notna().all().all(), (
+        "Corrected p-values of the non-constant genes should not be NaN."
+    )
+
+
+def test_constant_genes_highly_variable(
+    run_component, random_h5mu_path, input_with_constant_genes
+):
+    """Without --input_genes, only the highly variable genes are selected, and
+    a constant gene among them is reported with NaN."""
+    mu_in = mu.read_h5mu(input_with_constant_genes)
+    rna = mu_in.mod["rna"]
+    hvg = [rna.var_names[0], rna.var_names[1], "constant_zero"]
+    rna.var["highly_variable"] = rna.var_names.isin(hvg)
+    input_hvg = random_h5mu_path()
+    mu_in.write(input_hvg)
+
+    output = random_h5mu_path()
+    run_component(
+        [
+            "--input",
+            input_hvg,
+            "--output",
+            output,
+            "--output_compression",
+            "gzip",
+            "--mode",
+            "moran",
+            "--n_perms",
+            "10",
+        ]
+    )
+
+    df = mu.read_h5mu(output).mod["rna"].uns["moranI"]
+    assert set(df.index) == set(hvg), (
+        f"Expected results for the highly variable genes {hvg}, got {list(df.index)}."
+    )
+    assert df.loc["constant_zero"].isna().all(), (
+        "The constant highly variable gene should have NaN in every column."
+    )
+
+
+def test_use_all_genes(run_component, random_h5mu_path, input_with_constant_genes):
+    """--use_all_genes selects all genes, even when highly variable genes are
+    annotated."""
+    mu_in = mu.read_h5mu(input_with_constant_genes)
+    rna = mu_in.mod["rna"]
+    rna.var["highly_variable"] = rna.var_names.isin(rna.var_names[:2])
+    input_hvg = random_h5mu_path()
+    mu_in.write(input_hvg)
+
+    output = random_h5mu_path()
+    run_component(
+        [
+            "--input",
+            input_hvg,
+            "--output",
+            output,
+            "--output_compression",
+            "gzip",
+            "--mode",
+            "moran",
+            "--n_perms",
+            "10",
+            "--use_all_genes",
+            "true",
+        ]
+    )
+
+    df = mu.read_h5mu(output).mod["rna"].uns["moranI"]
+    assert set(df.index) == set(rna.var_names), (
+        f"Expected results for all genes {list(rna.var_names)}, got {list(df.index)}."
+    )
+    assert df.loc[CONSTANT_GENES].isna().all().all(), (
+        "Constant genes should have NaN in every column."
+    )
+
+
+def test_only_constant_genes(
+    run_component, random_h5mu_path, input_with_constant_genes
+):
+    """Selecting only constant genes fails with a clear message."""
+    with pytest.raises(subprocess.CalledProcessError) as err:
+        run_component(
+            [
+                "--input",
+                input_with_constant_genes,
+                "--output",
+                random_h5mu_path(),
+                "--input_genes",
+                ",".join(CONSTANT_GENES),
+            ]
+        )
+    assert re.search(
+        r"All 2 selected genes have the same value in every cell",
+        err.value.stdout.decode("utf-8"),
+    )
+
+
+def test_unknown_input_genes(run_component, random_h5mu_path, filtered_input):
+    """Genes in --input_genes that are not in .var_names fail with a clear message."""
+    with pytest.raises(subprocess.CalledProcessError) as err:
+        run_component(
+            [
+                "--input",
+                filtered_input,
+                "--output",
+                random_h5mu_path(),
+                "--input_genes",
+                "not_a_gene",
+            ]
+        )
+    assert re.search(
+        r"--input_genes contains genes that are not in \.var_names of modality "
+        r"'rna': not_a_gene",
+        err.value.stdout.decode("utf-8"),
     )
 
 

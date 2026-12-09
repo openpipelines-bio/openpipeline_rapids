@@ -473,9 +473,9 @@ RUN pip install --upgrade pip && \
 
 LABEL org.opencontainers.image.authors="Jakub Majercik"
 LABEL org.opencontainers.image.description="Companion container for running component preprocessing scrublet"
-LABEL org.opencontainers.image.created="2026-11-30T13:54:34Z"
+LABEL org.opencontainers.image.created="2026-12-09T12:41:39Z"
 LABEL org.opencontainers.image.source="https://github.com/openpipelines-bio/openpipeline_rapids"
-LABEL org.opencontainers.image.revision="5c56de6ada1a4a001f516818aa994be422e7f6de"
+LABEL org.opencontainers.image.revision="9aed5d4bf9cc15ad217394abc4fa220fed349997"
 LABEL org.opencontainers.image.version="build_main"
 
 VIASHDOCKER
