@@ -59,7 +59,14 @@ argument_groups:
         description: |
           Subset of genes (from .var_names) to compute autocorrelation for.
           If unset, all genes in .var['highly_variable'] (if present) or all
-          genes will be used.
+          genes will be used. See also --use_all_genes.
+
+      - name: "--use_all_genes"
+        type: boolean
+        default: false
+        description: |
+          Use all genes, even if highly variable genes are annotated in
+          .var['highly_variable']. Has no effect when --input_genes is set.
 
   - name: Outputs
     __merge__: [., /src/base/h5_compression_argument.yaml]

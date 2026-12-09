@@ -299,6 +299,42 @@ def test_constant_genes_highly_variable(
     )
 
 
+def test_use_all_genes(run_component, random_h5mu_path, input_with_constant_genes):
+    """--use_all_genes selects all genes, even when highly variable genes are
+    annotated."""
+    mu_in = mu.read_h5mu(input_with_constant_genes)
+    rna = mu_in.mod["rna"]
+    rna.var["highly_variable"] = rna.var_names.isin(rna.var_names[:2])
+    input_hvg = random_h5mu_path()
+    mu_in.write(input_hvg)
+
+    output = random_h5mu_path()
+    run_component(
+        [
+            "--input",
+            input_hvg,
+            "--output",
+            output,
+            "--output_compression",
+            "gzip",
+            "--mode",
+            "moran",
+            "--n_perms",
+            "10",
+            "--use_all_genes",
+            "true",
+        ]
+    )
+
+    df = mu.read_h5mu(output).mod["rna"].uns["moranI"]
+    assert set(df.index) == set(rna.var_names), (
+        f"Expected results for all genes {list(rna.var_names)}, got {list(df.index)}."
+    )
+    assert df.loc[CONSTANT_GENES].isna().all().all(), (
+        "Constant genes should have NaN in every column."
+    )
+
+
 def test_only_constant_genes(
     run_component, random_h5mu_path, input_with_constant_genes
 ):

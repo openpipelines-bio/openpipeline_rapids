@@ -12,6 +12,7 @@ par = {
     "layer": None,
     "obsp_connectivities": "spatial_connectivities",
     "input_genes": None,
+    "use_all_genes": False,
     "mode": "moran",
     "n_perms": None,
     "transformation": True,
@@ -52,8 +53,9 @@ if genes is not None and len(genes) == 0:
 
 # Without --input_genes, select the genes the way rsc.gr.spatial_autocorr does:
 # the highly variable genes if they are annotated, otherwise all genes.
+# --use_all_genes selects all genes even when highly variable genes are annotated.
 if genes is None:
-    if "highly_variable" in dat.var:
+    if "highly_variable" in dat.var and not par["use_all_genes"]:
         genes = dat.var_names[dat.var["highly_variable"].to_numpy()].tolist()
     else:
         genes = dat.var_names.tolist()
