@@ -12,6 +12,12 @@ description: |
   The result is written to .uns as a DataFrame: `moranI` when `--mode` is
   'moran', or `gearyC` when `--mode` is 'geary'.
 
+  Genes that have the same value in every cell, such as genes that are not
+  detected in any cell, have no defined spatial autocorrelation. They are left
+  out of the computation and of the multiple-testing correction, and their
+  rows in the result contain NaN in every column. If all selected genes are
+  constant, the component fails.
+
 authors:
   - __merge__: /src/authors/jakub_majercik.yaml
     roles: [ author ]
