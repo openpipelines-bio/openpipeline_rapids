@@ -20,7 +20,7 @@ links:
   repository: https://github.com/openpipelines-bio/openpipeline_rapids
   docker_registry: ghcr.io
   homepage: https://openpipelines.bio
-  documentation: https://openpipelines.bio/fundamentals
+  documentation: https://openpipelines.bio/guides/gpu.html
   issue_tracker: https://github.com/openpipelines-bio/openpipeline_rapids/issues
 
 info:
